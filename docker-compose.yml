@@ -1,0 +1,329 @@
+# =============================================================================
+# DarkExposure - Docker Compose (Development)
+# Use: docker-compose up -d
+# =============================================================================
+
+x-app-env: &app-env
+  APP_NAME: DarkExposure
+  APP_ENV: local
+  APP_DEBUG: "true"
+  APP_URL: http://localhost
+  LOG_CHANNEL: stack
+  LOG_LEVEL: debug
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_DATABASE: darkexposure
+  DB_USERNAME: darkexposure_user
+  DB_PASSWORD: secret
+  REDIS_HOST: redis
+  REDIS_PASSWORD: null
+  REDIS_PORT: 6379
+  CACHE_DRIVER: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  SCOUT_DRIVER: meilisearch
+  MEILISEARCH_HOST: http://meilisearch:7700
+  MEILISEARCH_KEY: masterKey
+  TOR_PROXY: socks5h://tor:9050
+
+services:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Application (PHP-FPM)
+  # ───────────────────────────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile.dev
+    container_name: darkexposure-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    healthcheck:
+      test: ["CMD", "php", "-r", "echo 'healthy';"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Nginx (Web Server)
+  # ───────────────────────────────────────────────────────────────────────────
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    container_name: darkexposure-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - .:/var/www/html
+      - ./storage/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - frontend
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # PostgreSQL Database
+  # ───────────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: darkexposure-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: darkexposure
+      POSTGRES_USER: darkexposure_user
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-scripts:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U darkexposure_user -d darkexposure"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis (Queue + Session)
+  # ───────────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: darkexposure-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis Cache (Volatile)
+  # ───────────────────────────────────────────────────────────────────────────
+  redis-cache:
+    image: redis:7-alpine
+    container_name: darkexposure-redis-cache
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_cache:/data
+    ports:
+      - "6380:6379"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Meilisearch
+  # ───────────────────────────────────────────────────────────────────────────
+  meilisearch:
+    image: getmeili/meilisearch:v1.7
+    container_name: darkexposure-meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: masterKey
+      MEILI_ENV: development
+    volumes:
+      - meilisearch_data:/meilisearch/data
+    ports:
+      - "7700:7700"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:7700/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Tor Hidden Service
+  # ───────────────────────────────────────────────────────────────────────────
+  tor:
+    build:
+      context: .
+      dockerfile: docker/tor/Dockerfile
+    container_name: darkexposure-tor
+    restart: unless-stopped
+    volumes:
+      - tor_data:/var/lib/tor
+    ports:
+      - "9050:9050"
+      - "9051:9051"
+    networks:
+      - tor_network
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-x", "socks5h://127.0.0.1:9050", "-s", "https://check.torproject.org/"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Python Screenshot Service
+  # ───────────────────────────────────────────────────────────────────────────
+  python-screenshot:
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile
+    container_name: darkexposure-screenshot
+    restart: unless-stopped
+    environment:
+      TOR_PROXY: socks5h://tor:9050
+      FLASK_ENV: development
+    volumes:
+      - screenshots_temp:/tmp/screenshots
+    ports:
+      - "5000:5000"
+    depends_on:
+      - tor
+    networks:
+      - backend
+      - tor_network
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Laravel Horizon (Queue Worker)
+  # ───────────────────────────────────────────────────────────────────────────
+  horizon:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile.dev
+    container_name: darkexposure-horizon
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan horizon
+    volumes:
+      - .:/var/www/html
+    environment:
+      <<: *app-env
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Laravel Scheduler
+  # ───────────────────────────────────────────────────────────────────────────
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile.dev
+    container_name: darkexposure-scheduler
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan schedule:work
+    volumes:
+      - .:/var/www/html
+    environment:
+      <<: *app-env
+    depends_on:
+      - app
+    networks:
+      - backend
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # MinIO (S3-Compatible Storage)
+  # ───────────────────────────────────────────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: darkexposure-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Mailhog (Email Testing)
+  # ───────────────────────────────────────────────────────────────────────────
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: darkexposure-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - backend
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: false
+  tor_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  redis_cache:
+    driver: local
+  meilisearch_data:
+    driver: local
+  tor_data:
+    driver: local
+  minio_data:
+    driver: local
+  screenshots_temp:
+    driver: local

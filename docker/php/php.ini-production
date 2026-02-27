@@ -1,0 +1,14 @@
+# PHP Production Hardening
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+memory_limit = 512M
+upload_max_filesize = 100M
+post_max_size = 100M
+max_execution_time = 300
+zlib.output_compression = On
+cgi.fix_pathinfo = 0
+
+# Security Headers (Handled by Nginx mostly, but good practice here too)
+expose_php = Off

@@ -1,0 +1,314 @@
+# =============================================================================
+# DarkExposure - Prometheus Alerting Rules
+# =============================================================================
+
+groups:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Application Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: application
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m])) /
+          sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} for more than 5 minutes"
+
+      - alert: HighResponseTime
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response time detected"
+          description: "95th percentile response time is {{ $value }}s"
+
+      - alert: ApplicationDown
+        expr: up{job="app"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Application is down"
+          description: "Application instance {{ $labels.instance }} is unreachable"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Database Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: database
+    rules:
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL instance is unreachable"
+
+      - alert: PostgreSQLConnectionsExhausted
+        expr: |
+          pg_stat_activity_count / pg_settings_max_connections > 0.9
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connection pool exhausted"
+          description: "Connection usage is {{ $value | humanizePercentage }}"
+
+      - alert: PostgreSQLReplicationLag
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL replication lag"
+          description: "Replication lag is {{ $value }}s"
+
+      - alert: PostgreSQLSlowQueries
+        expr: |
+          rate(pg_stat_statements_mean_exec_time_seconds[5m]) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow PostgreSQL queries detected"
+          description: "Average query execution time is {{ $value }}s"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: redis
+    rules:
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Redis instance is unreachable"
+
+      - alert: RedisMemoryHigh
+        expr: |
+          redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage high"
+          description: "Memory usage is {{ $value | humanizePercentage }}"
+
+      - alert: RedisConnectionsExhausted
+        expr: |
+          redis_connected_clients / redis_config_maxclients > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis connection limit reached"
+          description: "Client connections at {{ $value | humanizePercentage }} of limit"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Queue Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: queue
+    rules:
+      - alert: QueueBacklog
+        expr: |
+          horizon_queue_length > 10000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Large queue backlog"
+          description: "Queue {{ $labels.queue }} has {{ $value }} pending jobs"
+
+      - alert: QueueBacklogCritical
+        expr: |
+          horizon_queue_length > 50000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical queue backlog"
+          description: "Queue {{ $labels.queue }} has {{ $value }} pending jobs"
+
+      - alert: HorizonInactive
+        expr: horizon_status != 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Horizon is inactive"
+          description: "Laravel Horizon is not running"
+
+      - alert: FailedJobs
+        expr: |
+          rate(horizon_failed_jobs_total[5m]) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of failed jobs"
+          description: "Job failure rate is {{ $value }}/s"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # System Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: system
+    rules:
+      - alert: HighCPU
+        expr: |
+          100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}%"
+
+      - alert: HighMemory
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}%"
+
+      - alert: DiskSpaceLow
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Low disk space"
+          description: "Disk {{ $labels.mountpoint }} has {{ $value }}% free"
+
+      - alert: DiskSpaceWarning
+        expr: |
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 < 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk space running low"
+          description: "Disk {{ $labels.mountpoint }} has {{ $value }}% free"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Tor Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: tor
+    rules:
+      - alert: TorCircuitFailed
+        expr: |
+          tor_circuit_success_rate < 0.8
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tor circuit failures"
+          description: "Tor circuit success rate is {{ $value | humanizePercentage }}"
+
+      - alert: TorDown
+        expr: up{job="tor"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tor service is down"
+          description: "Tor hidden service is unreachable"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # SSL/TLS Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: ssl
+    rules:
+      - alert: SSLCertificateExpiring
+        expr: |
+          ssl_cert_not_after_timestamp_seconds - time() < 2592000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSL certificate expiring soon"
+          description: "SSL certificate for {{ $labels.domain }} expires in less than 30 days"
+
+      - alert: SSLCertificateExpiringCritical
+        expr: |
+          ssl_cert_not_after_timestamp_seconds - time() < 604800
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSL certificate expiring very soon"
+          description: "SSL certificate for {{ $labels.domain }} expires in less than 7 days"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Backup Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: backup
+    rules:
+      - alert: BackupFailed
+        expr: |
+          backup_last_success_timestamp_seconds < time() - 86400
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup has not run in 24 hours"
+          description: "Last successful backup was more than 24 hours ago"
+
+      - alert: BackupTooOld
+        expr: |
+          backup_last_success_timestamp_seconds < time() - 172800
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup is too old"
+          description: "Last successful backup was more than 48 hours ago"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Container Alerts
+  # ───────────────────────────────────────────────────────────────────────────
+  - name: containers
+    rules:
+      - alert: ContainerHighCPU
+        expr: |
+          rate(container_cpu_usage_seconds_total{name=~".+"}[5m]) * 100 > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container high CPU usage"
+          description: "Container {{ $labels.name }} CPU usage is {{ $value }}%"
+
+      - alert: ContainerHighMemory
+        expr: |
+          container_memory_usage_bytes{name=~".+"} / container_spec_memory_limit_bytes{name=~".+"} * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container high memory usage"
+          description: "Container {{ $labels.name }} memory usage is {{ $value }}%"
+
+      - alert: ContainerRestartingFrequently
+        expr: |
+          increase(container_restart_count{name=~".+"}[1h]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container restarting frequently"
+          description: "Container {{ $labels.name }} restarted {{ $value }} times in the last hour"

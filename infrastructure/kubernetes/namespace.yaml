@@ -1,0 +1,11 @@
+# =============================================================================
+# DarkExposure - Kubernetes Namespace
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: darkexposure
+  labels:
+    app.kubernetes.io/name: darkexposure
+    app.kubernetes.io/component: namespace
+    app.kubernetes.io/part-of: darkexposure-platform

@@ -1,0 +1,127 @@
+apiVersion: darkexposure.io/v1
+kind: Target
+metadata:
+  name: example-target
+  labels:
+    app: darkexposure
+    environment: production
+spec:
+  # Target configuration
+  name: "example.com"
+  type: "domain"  # domain, email, username, phone, keyword, ip
+  value: "example.com"
+  
+  # Keywords to monitor
+  keywords:
+    - password
+    - database
+    - leak
+    - credentials
+  
+  # Alert configuration
+  alerts:
+    enabled: true
+    channels:
+      - slack
+      - email
+    severity_threshold: "medium"  # low, medium, high, critical
+  
+  # Scanning configuration
+  scanning:
+    enabled: true
+    interval: "6h"  # Cron expression or duration
+    sources:
+      - dark_web_forums
+      - paste_sites
+      - telegram_channels
+  
+  # Webhook configuration
+  webhooks:
+    - name: "slack-alerts"
+      url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+      events:
+        - leak.created
+        - leak.confirmed
+      enabled: true
+  
+  # Retention policy
+  retention:
+    leaks: "90d"
+    evidence: "365d"
+  
+  # Rate limits
+  rateLimits:
+    apiCalls: 1000
+    alerts: 100
+---
+apiVersion: darkexposure.io/v1
+kind: Team
+metadata:
+  name: example-team
+spec:
+  name: "Security Team"
+  plan: "professional"  # starter, professional, enterprise
+  
+  members:
+    - email: "admin@example.com"
+      role: "owner"
+    - email: "analyst@example.com"
+      role: "analyst"
+  
+  notifications:
+    email:
+      enabled: true
+      address: "security@example.com"
+    slack:
+      enabled: true
+      channel: "#security-alerts"
+    slackWebhook: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+  
+  settings:
+    timezone: "UTC"
+    language: "en"
+    twoFactorRequired: true
+---
+apiVersion: darkexposure.io/v1
+kind: Scraper
+metadata:
+  name: custom-scraper
+spec:
+  name: "Custom Forum Scraper"
+  enabled: true
+  
+  source:
+    type: "onion"  # clearnet, onion, i2p
+    url: "http://exampleforum.onion"
+    
+  authentication:
+    type: "credentials"  # none, credentials, api_key
+    usernameSecret:
+      name: scraper-credentials
+      key: username
+    passwordSecret:
+      name: scraper-credentials
+      key: password
+  
+  scraping:
+    interval: "1h"
+    timeout: "5m"
+    retries: 3
+    
+  selectors:
+    title: ".post-title"
+    content: ".post-content"
+    author: ".post-author"
+    date: ".post-date"
+  
+  filters:
+    keywords:
+      - "password"
+      - "leak"
+    exclude:
+      - "test"
+      - "example"
+  
+  output:
+    format: "json"
+    targetRef: "example-target"

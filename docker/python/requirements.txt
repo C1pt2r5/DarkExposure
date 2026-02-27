@@ -1,0 +1,38 @@
+# =============================================================================
+# DarkExposure - Python Screenshot Service Requirements
+# Flask + Selenium + OpenCV for dark web screenshot capture
+# =============================================================================
+
+# Web framework
+Flask==3.0.0
+Werkzeug==3.0.1
+gunicorn==21.2.0
+
+# Selenium for browser automation
+selenium==4.16.0
+webdriver-manager==4.0.1
+
+# Image processing
+opencv-python-headless==4.8.1.78
+Pillow==10.1.0
+numpy==1.26.2
+
+# HTTP requests through Tor
+requests==2.31.0
+requests[socks]==2.31.0
+PySocks==1.7.1
+
+# Async support
+gevent==23.9.1
+
+# URL parsing
+urllib3==2.1.0
+
+# Environment
+python-dotenv==1.0.0
+
+# Logging
+structlog==23.2.0
+
+# Health checks
+prometheus-client==0.19.0

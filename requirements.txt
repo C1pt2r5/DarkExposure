@@ -1,0 +1,8 @@
+flask
+undetected-chromedriver
+pytesseract
+opencv-python-headless
+pillow
+requests
+selenium
+numpy

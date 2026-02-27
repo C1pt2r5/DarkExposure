@@ -1,0 +1,143 @@
+# =============================================================================
+# DarkExposure - Tor Configuration
+# Production Hidden Service + SOCKS5 Proxy Configuration
+# =============================================================================
+
+# ─────────────────────────────────────────────────────────────────────────────
+# General Settings
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Run as daemon (disabled for Docker - use CMD)
+# RunAsDaemon 1
+
+# Data directory
+DataDirectory /var/lib/tor
+
+# PID file
+PidFile /run/tor/tor.pid
+
+# User
+User tor
+
+# Log settings (minimal - privacy first)
+# Only log warnings and errors to stderr (Docker captures it)
+Log notice stderr
+
+# Disable debug logging (privacy)
+SafeLogging 1
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SOCKS5 Proxy (for outbound connections)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# SOCKS proxy port - for outbound Tor connections
+SOCKSPort 0.0.0.0:9050
+
+# Accept connections from Docker network
+SocksPolicy accept 172.16.0.0/12
+SocksPolicy accept 10.0.0.0/8
+SocksPolicy accept 192.168.0.0/16
+SocksPolicy accept 127.0.0.1
+SocksPolicy reject *
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Control Port (for circuit management)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Control port for TorCircuitManager service
+ControlPort 0.0.0.0:9051
+
+# Control port authentication
+# Use hashed password (generate with: tor --hash-password YOUR_PASSWORD)
+# Replace HASHED_PASSWORD with actual hashed password
+ControlPortHashedPassword 16:HASHED_PASSWORD_PLACEHOLDER
+
+# Cookie authentication (alternative - more secure)
+# CookieAuthentication 1
+# CookieAuthFile /var/lib/tor/control_auth_cookie
+# CookieAuthFileGroupReadable 1
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Hidden Services
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Main Application Hidden Service
+HiddenServiceDir /var/lib/tor/hidden_service_main
+HiddenServicePort 80 nginx:8080
+
+# API Hidden Service (separate .onion for API)
+HiddenServiceDir /var/lib/tor/hidden_service_api
+HiddenServicePort 80 nginx:8080
+
+# Admin Panel Hidden Service (separate .onion for admin)
+HiddenServiceDir /var/lib/tor/hidden_service_admin
+HiddenServicePort 80 nginx:8080
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Circuit Isolation (privacy hardening)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Use separate circuits for different purposes
+# Each port gets its own circuit
+IsolateDestAddr 1
+IsolateDestPort 1
+IsolateClientProtocol 1
+IsolateClientAddr 1
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Client Configuration (for outbound scraping)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Use entry guards for better security
+UseEntryGuards 1
+NumEntryGuards 3
+
+# Circuit build timeout
+CircuitBuildTimeout 60
+
+# Circuit idle timeout (close idle circuits)
+CircuitIdleTimeout 300
+
+# Max client circuits
+MaxClientCircuitsPending 32
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Performance Tuning
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Bandwidth rate (0 = unlimited, adjust if needed)
+# BandwidthRate 10 MB
+# BandwidthBurst 20 MB
+
+# Reduce circuit timeouts for faster fallback
+LearnCircuitBuildTimeout 0
+CircuitBuildTimeout 30
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Security Hardening
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Disable unnecessary features
+HardwareAccel 0
+
+# Strict exit node checking
+StrictNodes 0
+
+# Use only trusted relays (optional - restrict to specific countries)
+# ExitNodes {us},{de},{nl}
+# ExcludeNodes {cn},{ru},{ir},{kp}
+
+# Avoid using the same guard for too long
+GuardLifetime 60 days
+
+# Enable connection padding (obfuscate traffic patterns)
+ConnectionPadding 1
+ReducedConnectionPadding 0
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Relay Settings (NOT a relay, client only)
+# ─────────────────────────────────────────────────────────────────────────────
+
+ORPort 0
+DirPort 0
+ExitRelay 0

@@ -1,0 +1,79 @@
+# =============================================================================
+# DarkExposure - Meilisearch 1.7 Configuration
+# Optimized for leak search indexing
+# =============================================================================
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INSTANCE
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Environment: production or development
+env = "production"
+
+# Master key for authentication (REQUIRED in production)
+# Set via MEILI_MASTER_KEY environment variable instead
+
+# ─────────────────────────────────────────────────────────────────────────────
+# HTTP
+# ─────────────────────────────────────────────────────────────────────────────
+
+# HTTP address and port
+http_addr = "0.0.0.0:7700"
+
+# Maximum payload size (100MB)
+http_payload_size_limit = "100MB"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DATABASE
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Database path
+db_path = "/meilisearch/data"
+
+# Dump directory
+dump_dir = "/meilisearch/dumps"
+
+# Snapshot directory
+snapshot_dir = "/meilisearch/snapshots"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INDEXING
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Maximum number of documents per batch during indexing
+max_indexing_threads = 4
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Log level: OFF, ERROR, WARN, INFO, DEBUG, TRACE
+log_level = "INFO"
+
+# Enable log for actix-web
+enable_logs_route = false
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SNAPSHOTS & SCHEDULES
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Schedule snapshot creation (cron format)
+# Example: Daily at 2 AM
+schedule_snapshot = "0 0 2 * * *"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TASKS
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Task database path
+task_db_path = "/meilisearch/tasks"
+
+# Maximum number of tasks stored
+max_task_db_size = "1GB"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EXPERIMENTAL FEATURES
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Enable vector search (optional, for AI embeddings)
+# enable_vector_search = true

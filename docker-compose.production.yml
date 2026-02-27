@@ -1,0 +1,528 @@
+# =============================================================================
+# DarkExposure - Docker Compose (Production)
+# Use: docker-compose -f docker-compose.production.yml up -d
+# Zero-trust security, resource limits, health checks
+# =============================================================================
+
+x-app-env: &app-env
+  APP_NAME: DarkExposure
+  APP_ENV: production
+  APP_DEBUG: "false"
+  LOG_CHANNEL: stack
+  LOG_LEVEL: warning
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_DATABASE: darkexposure
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_CACHE_HOST: redis-cache
+  CACHE_DRIVER: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  SCOUT_DRIVER: meilisearch
+  MEILISEARCH_HOST: http://meilisearch:7700
+  TOR_PROXY: socks5h://tor:9050
+  BROADCAST_DRIVER: log
+  FILESYSTEM_DISK: s3
+
+services:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Application (PHP-FPM) - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      args:
+        - APP_ENV=production
+    image: darkexposure/app:${VERSION:-latest}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - app_storage:/var/www/html/storage
+      - app_cache:/var/www/html/bootstrap/cache
+    environment:
+      <<: *app-env
+      APP_KEY:
+      APP_URL:
+      DB_USERNAME:
+      DB_PASSWORD:
+      REDIS_PASSWORD:
+      MEILISEARCH_KEY:
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_DEFAULT_REGION:
+      AWS_BUCKET:
+      STRIPE_KEY:
+      STRIPE_SECRET:
+      STRIPE_WEBHOOK_SECRET:
+      SENTRY_LARAVEL_DSN:
+      GROK_API_KEY:
+      ANTHROPIC_API_KEY:
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_CHAT_ID:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    deploy:
+      replicas: 3
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+    healthcheck:
+      test: ["CMD", "php", "artisan", "about", "--no-interaction"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Nginx (Web Server) - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  nginx:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    image: darkexposure/nginx:${VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"  # Onion service port
+    volumes:
+      - app_public:/var/www/html/public:ro
+      - ssl_certs:/etc/nginx/ssl:ro
+      - nginx_cache:/var/cache/nginx
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - frontend
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # PostgreSQL Database - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  postgres:
+    build:
+      context: .
+      dockerfile: docker/postgres/Dockerfile
+    image: darkexposure/postgres:${VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: darkexposure
+      POSTGRES_USER:
+      POSTGRES_PASSWORD:
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_backups:/var/lib/postgresql/backups
+      - postgres_archive:/var/lib/postgresql/archive
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d darkexposure"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis (Queue + Session) - Production with Persistence
+  # ───────────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server /usr/local/etc/redis/redis.conf
+    volumes:
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis_data:/data
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "$${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis Cache (Volatile) - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  redis-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server /usr/local/etc/redis/redis-cache.conf
+    volumes:
+      - ./docker/redis/redis-cache.conf:/usr/local/etc/redis/redis-cache.conf:ro
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Meilisearch - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  meilisearch:
+    image: getmeili/meilisearch:v1.7
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY:
+    volumes:
+      - meilisearch_data:/meilisearch/data
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:7700/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Tor Hidden Service - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  tor:
+    build:
+      context: .
+      dockerfile: docker/tor/Dockerfile
+    image: darkexposure/tor:${VERSION:-latest}
+    restart: always
+    volumes:
+      - tor_data:/var/lib/tor
+      - tor_hidden_service:/var/lib/tor/hidden_service_main
+    networks:
+      - tor_network
+      - frontend
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    healthcheck:
+      test: ["CMD", "curl", "-x", "socks5h://127.0.0.1:9050", "-s", "-m", "30", "https://check.torproject.org/"]
+      interval: 60s
+      timeout: 45s
+      start_period: 120s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Python Screenshot Service - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  python-screenshot:
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile
+    image: darkexposure/screenshot:${VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      TOR_PROXY: socks5h://tor:9050
+      FLASK_ENV: production
+    volumes:
+      - screenshots_temp:/tmp/screenshots
+    depends_on:
+      - tor
+    networks:
+      - backend
+      - tor_network
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Laravel Horizon (Queue Manager) - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  horizon:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    image: darkexposure/app:${VERSION:-latest}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan horizon
+    volumes:
+      - app_storage:/var/www/html/storage
+    environment:
+      <<: *app-env
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Laravel Scheduler - Production
+  # ───────────────────────────────────────────────────────────────────────────
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    image: darkexposure/app:${VERSION:-latest}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan schedule:work
+    volumes:
+      - app_storage:/var/www/html/storage
+    environment:
+      <<: *app-env
+    depends_on:
+      - app
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Prometheus (Monitoring)
+  # ───────────────────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: darkexposure-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./infrastructure/monitoring/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoring
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    profiles:
+      - monitoring
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Grafana (Visualization)
+  # ───────────────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:latest
+    container_name: darkexposure-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD:
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    networks:
+      - frontend
+      - monitoring
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    profiles:
+      - monitoring
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true
+  tor_network:
+    driver: bridge
+    internal: true
+  monitoring:
+    driver: bridge
+
+volumes:
+  app_storage:
+    driver: local
+  app_cache:
+    driver: local
+  app_public:
+    driver: local
+  ssl_certs:
+    driver: local
+  nginx_cache:
+    driver: local
+  postgres_data:
+    driver: local
+  postgres_backups:
+    driver: local
+  postgres_archive:
+    driver: local
+  redis_data:
+    driver: local
+  meilisearch_data:
+    driver: local
+  tor_data:
+    driver: local
+  tor_hidden_service:
+    driver: local
+  screenshots_temp:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local

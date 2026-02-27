@@ -1,0 +1,142 @@
+# =============================================================================
+# DarkExposure - Fail2ban Configuration
+# Protect against brute force and abuse
+# =============================================================================
+
+[DEFAULT]
+# Global settings
+bantime = 24h
+findtime = 1h
+maxretry = 3
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+
+# Backend for log monitoring
+backend = auto
+usedns = no
+
+# Email notifications (optional)
+destemail = admin@darkexposure.onion
+sender = fail2ban@darkexposure.onion
+mta = sendmail
+
+# Action on ban
+action = %(action_)s
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SSH Protection
+# ─────────────────────────────────────────────────────────────────────────────
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+logpath = /var/log/auth.log
+maxretry = 3
+bantime = 1h
+findtime = 10m
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Nginx Protection
+# ─────────────────────────────────────────────────────────────────────────────
+
+# HTTP Authentication
+[nginx-http-auth]
+enabled = true
+filter = nginx-http-auth
+port = http,https
+logpath = /var/log/nginx/error.log
+maxretry = 5
+bantime = 1h
+
+# Rate limit violations
+[nginx-limit-req]
+enabled = true
+filter = nginx-limit-req
+port = http,https
+logpath = /var/log/nginx/error.log
+maxretry = 5
+bantime = 1h
+findtime = 10m
+
+# 404 attacks
+[nginx-404]
+enabled = true
+filter = nginx-404
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 20
+bantime = 1h
+findtime = 5m
+
+# Bad bots
+[nginx-badbots]
+enabled = true
+filter = nginx-badbots
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 1
+bantime = 24h
+
+# Script injection attempts
+[nginx-noscript]
+enabled = true
+filter = nginx-noscript
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 3
+bantime = 1h
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DarkExposure Custom Rules
+# ─────────────────────────────────────────────────────────────────────────────
+
+# API abuse protection
+[darkexposure-api]
+enabled = true
+filter = darkexposure-api
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 100
+bantime = 1h
+findtime = 5m
+
+# Login brute force protection
+[darkexposure-login]
+enabled = true
+filter = darkexposure-login
+port = http,https
+logpath = /var/log/nginx/access.log
+maxretry = 5
+bantime = 24h
+findtime = 15m
+
+# Tor hidden service abuse
+[darkexposure-onion]
+enabled = true
+filter = darkexposure-onion
+port = 8080
+logpath = /var/log/nginx/access.log
+maxretry = 10
+bantime = 1h
+findtime = 5m
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PHP-FPM Protection
+# ─────────────────────────────────────────────────────────────────────────────
+[php-fpm]
+enabled = true
+filter = php-fpm
+port = http,https
+logpath = /var/log/php-fpm/error.log
+maxretry = 3
+bantime = 1h
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PostgreSQL Protection
+# ─────────────────────────────────────────────────────────────────────────────
+[postgresql]
+enabled = true
+filter = postgresql
+port = 5432
+logpath = /var/log/postgresql/postgresql.log
+maxretry = 5
+bantime = 1h

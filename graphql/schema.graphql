@@ -1,0 +1,943 @@
+# DarkExposure GraphQL Schema
+# Comprehensive API for dark web monitoring and threat intelligence
+
+type Query {
+  # Leak Management
+  leaks(
+    filter: LeakFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+    include: [String!]
+    fields: [String!]
+  ): LeakConnection!
+
+  leak(id: ID!): Leak
+
+  searchLeaks(
+    query: String!
+    filter: LeakFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): LeakConnection!
+
+  # Target Management
+  targets(
+    filter: TargetFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): TargetConnection!
+
+  target(id: ID!): Target
+
+  # Evidence Management
+  evidence(id: ID!): EvidencePackage
+  evidencePackages(
+    filter: EvidenceFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): EvidenceConnection!
+
+  # Webhook Management
+  webhooks(
+    filter: WebhookFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): WebhookConnection!
+
+  webhook(id: ID!): Webhook
+
+  # Export Management
+  exports(
+    filter: ExportFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): ExportConnection!
+
+  export(id: ID!): Export
+
+  # Statistics and Analytics
+  leakStats: LeakStatistics!
+  teamStats: TeamStatistics!
+  systemHealth: SystemHealth!
+
+  # Team and User Management
+  teams: [Team!]!
+  team(id: ID!): Team
+  currentUser: User!
+
+  # Audit and Monitoring
+  auditLogs(
+    filter: AuditLogFilter
+    sort: [SortInput!]
+    pagination: PaginationInput
+  ): AuditLogConnection!
+
+  # Search and Discovery
+  relatedLeaks(
+    leakId: ID!
+    limit: Int = 10
+  ): [Leak!]!
+
+  similarTargets(
+    targetId: ID!
+    limit: Int = 10
+  ): [Target!]!
+
+  # Real-time Data
+  recentLeakActivity(limit: Int = 20): [Leak!]!
+  topRiskTargets(limit: Int = 10): [Target!]!
+}
+
+type Mutation {
+  # Leak Operations
+  createLeak(input: CreateLeakInput!): Leak!
+  updateLeak(id: ID!, input: UpdateLeakInput!): Leak!
+  deleteLeak(id: ID!): DeleteResponse!
+  batchLeakOperations(operations: [LeakOperation!]!): BatchOperationResult!
+
+  # Target Operations
+  createTarget(input: CreateTargetInput!): Target!
+  updateTarget(id: ID!, input: UpdateTargetInput!): Target!
+  deleteTarget(id: ID!): DeleteResponse!
+  addTargetKeyword(targetId: ID!, keyword: String!): Target!
+  removeTargetKeyword(targetId: ID!, keyword: String!): Target!
+
+  # Evidence Operations
+  createEvidencePackage(leakId: ID!, format: EvidenceFormat!): EvidencePackage!
+  downloadEvidencePackage(id: ID!): DownloadLink!
+
+  # Webhook Operations
+  createWebhook(input: CreateWebhookInput!): Webhook!
+  updateWebhook(id: ID!, input: UpdateWebhookInput!): Webhook!
+  deleteWebhook(id: ID!): DeleteResponse!
+  testWebhook(id: ID!): WebhookTestResult!
+  replayWebhookDelivery(id: ID!, deliveryId: ID!): WebhookDelivery!
+
+  # Export Operations
+  createExport(input: CreateExportInput!): Export!
+  deleteExport(id: ID!): DeleteResponse!
+
+  # Team Operations
+  createTeam(input: CreateTeamInput!): Team!
+  updateTeam(id: ID!, input: UpdateTeamInput!): Team!
+  addUserToTeam(teamId: ID!, userId: ID!, role: TeamRole!): TeamMember!
+  removeUserFromTeam(teamId: ID!, userId: ID!): DeleteResponse!
+
+  # Alert and Notification Operations
+  markAlertAsRead(alertId: ID!): AlertLog!
+  updateNotificationPreferences(input: NotificationPreferencesInput!): NotificationPreferences!
+
+  # System Operations
+  triggerLeakScan(targetId: ID!): ScanJob!
+  cancelScanJob(jobId: ID!): CancelJobResult!
+}
+
+# Subscriptions for real-time updates
+type Subscription {
+  leakCreated: Leak!
+  leakUpdated: Leak!
+  leakStatusChanged: LeakStatusChange!
+  targetCompromised: TargetCompromise!
+  webhookDelivery: WebhookDelivery!
+  scanCompleted: ScanResult!
+  systemAlert: SystemAlert!
+}
+
+# Core Types
+
+type Leak {
+  id: ID!
+  title: String!
+  content: String!
+  contentPreview: String!
+  sourceForum: String!
+  sourceUrl: String
+  authorUsername: String
+  riskScore: Int!
+  riskLevel: RiskLevel!
+  status: LeakStatus!
+  discoveredAt: DateTime!
+  postedAt: DateTime
+  aiSummary: AISummary
+  extractedData: ExtractedData
+  viewCount: Int!
+  isCompromised: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # Relationships
+  target: Target
+  snapshots: [LeakSnapshot!]!
+  attachments: [LeakAttachment!]!
+  alertLogs: [AlertLog!]!
+  reposts: [LeakRepost!]!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type Target {
+  id: ID!
+  type: TargetType!
+  value: String!
+  label: String
+  isActive: Boolean!
+  isCompromised: Boolean!
+  totalMentions: Int!
+  highestRiskScore: Int!
+  firstSeenAt: DateTime
+  lastSeenAt: DateTime!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # Relationships
+  leaks: [Leak!]!
+  keywords: [Keyword!]!
+  team: Team!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type EvidencePackage {
+  id: ID!
+  leakId: ID!
+  format: EvidenceFormat!
+  status: EvidenceStatus!
+  fileSize: Int
+  downloadUrl: String
+  expiresAt: DateTime!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type Webhook {
+  id: ID!
+  name: String!
+  url: String!
+  event: WebhookEvent!
+  isActive: Boolean!
+  retryCount: Int!
+  lastDeliveryAt: DateTime
+  failureCount: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # Relationships
+  deliveries: [WebhookDelivery!]!
+  team: Team!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type WebhookDelivery {
+  id: ID!
+  webhookId: ID!
+  status: DeliveryStatus!
+  statusCode: Int
+  responseBody: String
+  duration: Float!
+  deliveredAt: DateTime!
+  retryCount: Int!
+  errorMessage: String
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type Export {
+  id: ID!
+  format: ExportFormat!
+  status: ExportStatus!
+  fileSize: Int
+  downloadUrl: String
+  expiresAt: DateTime!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type Team {
+  id: ID!
+  name: String!
+  description: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # Relationships
+  members: [TeamMember!]!
+  targets: [Target!]!
+  webhooks: [Webhook!]!
+  exports: [Export!]!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type User {
+  id: ID!
+  name: String!
+  email: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+
+  # Relationships
+  teams: [Team!]!
+  apiKeys: [ApiKey!]!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type TeamMember {
+  id: ID!
+  userId: ID!
+  teamId: ID!
+  role: TeamRole!
+  joinedAt: DateTime!
+  isActive: Boolean!
+
+  # Relationships
+  user: User!
+  team: Team!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type LeakSnapshot {
+  id: ID!
+  leakId: ID!
+  imageUrl: String!
+  thumbnailUrl: String!
+  width: Int!
+  height: Int!
+  fileSize: Int!
+  fileType: String!
+  createdAt: DateTime!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type LeakAttachment {
+  id: ID!
+  leakId: ID!
+  filename: String!
+  originalFilename: String!
+  fileSize: Int!
+  fileType: String!
+  downloadUrl: String!
+  isEncrypted: Boolean!
+  encryptionMethod: String
+  createdAt: DateTime!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type AlertLog {
+  id: ID!
+  leakId: ID!
+  targetId: ID!
+  alertType: AlertType!
+  alertMethod: AlertMethod!
+  status: AlertStatus!
+  sentAt: DateTime
+  deliveredAt: DateTime
+  failedAt: DateTime
+  errorMessage: String
+  createdAt: DateTime!
+
+  # Relationships
+  leak: Leak!
+  target: Target!
+
+  # HATEOAS Links
+  links: [Link!]!
+}
+
+type AuditLog {
+  id: ID!
+  userId: ID
+  teamId: ID
+  action: String!
+  resourceType: String!
+  resourceId: String
+  details: JSON!
+  ipAddress: String
+  userAgent: String
+  createdAt: DateTime!
+}
+
+type ScanJob {
+  id: ID!
+  targetId: ID!
+  status: ScanStatus!
+  progress: Int!
+  estimatedCompletion: DateTime
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type Keyword {
+  id: ID!
+  targetId: ID!
+  value: String!
+  createdAt: DateTime!
+}
+
+type Link {
+  rel: String!
+  href: String!
+  method: String
+  type: String
+}
+
+# Input Types
+
+input CreateLeakInput {
+  title: String!
+  content: String!
+  sourceForum: String!
+  sourceUrl: String
+  authorUsername: String
+  riskScore: Int!
+  discoveredAt: DateTime!
+  postedAt: DateTime
+  riskFactors: JSON
+  extractedData: JSON
+}
+
+input UpdateLeakInput {
+  status: LeakStatus
+  internalNotes: String
+  riskScore: Int
+}
+
+input CreateTargetInput {
+  type: TargetType!
+  value: String!
+  label: String
+  keywords: [String!]
+}
+
+input UpdateTargetInput {
+  label: String
+  isActive: Boolean
+  keywords: [String!]
+}
+
+input CreateWebhookInput {
+  name: String!
+  url: String!
+  event: WebhookEvent!
+}
+
+input UpdateWebhookInput {
+  name: String
+  url: String
+  event: WebhookEvent
+  isActive: Boolean
+}
+
+input CreateExportInput {
+  format: ExportFormat!
+  filters: ExportFilters
+}
+
+input CreateTeamInput {
+  name: String!
+  description: String
+}
+
+input UpdateTeamInput {
+  name: String
+  description: String
+}
+
+input NotificationPreferencesInput {
+  emailAlerts: Boolean
+  webhookAlerts: Boolean
+  smsAlerts: Boolean
+  digestFrequency: DigestFrequency
+}
+
+input LeakFilter {
+  riskScoreMin: Int
+  riskScoreMax: Int
+  sourceForum: String
+  status: [LeakStatus!]
+  discoveredAfter: DateTime
+  discoveredBefore: DateTime
+  hasCredentials: Boolean
+  hasDatabase: Boolean
+}
+
+input TargetFilter {
+  type: [TargetType!]
+  isActive: Boolean
+  isCompromised: Boolean
+  riskScoreMin: Int
+  riskScoreMax: Int
+}
+
+input WebhookFilter {
+  event: [WebhookEvent!]
+  isActive: Boolean
+  status: [DeliveryStatus!]
+}
+
+input ExportFilter {
+  format: [ExportFormat!]
+  status: [ExportStatus!]
+  createdAtAfter: DateTime
+  createdAtBefore: DateTime
+}
+
+input EvidenceFilter {
+  format: [EvidenceFormat!]
+  status: [EvidenceStatus!]
+  createdAtAfter: DateTime
+  createdAtBefore: DateTime
+}
+
+input AuditLogFilter {
+  action: String
+  resourceType: String
+  userId: ID
+  teamId: ID
+  createdAtAfter: DateTime
+  createdAtBefore: DateTime
+}
+
+input SortInput {
+  field: String!
+  direction: SortDirection!
+}
+
+input PaginationInput {
+  page: Int
+  limit: Int
+  cursor: String
+}
+
+input LeakOperation {
+  op: OperationType!
+  id: ID!
+  data: JSON
+}
+
+# Enum Types
+
+enum RiskLevel {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum LeakStatus {
+  NEW
+  REVIEWING
+  CONFIRMED
+  FALSE_POSITIVE
+  REMEDIATED
+}
+
+enum TargetType {
+  DOMAIN
+  EMAIL
+  EMAIL_PATTERN
+  USERNAME
+  KEYWORD
+  IP_ADDRESS
+  BITCOIN_ADDRESS
+  ETHEREUM_ADDRESS
+}
+
+enum EvidenceFormat {
+  ZIP
+  PDF
+  JSON
+  CSV
+  XML
+  STIX
+  TAXII
+}
+
+enum EvidenceStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum WebhookEvent {
+  LEAK_CREATED
+  LEAK_CONFIRMED
+  TARGET_COMPROMISED
+  ALERT_SENT
+  EVIDENCE_READY
+  SUBSCRIPTION_UPDATED
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  RETRYING
+}
+
+enum ExportFormat {
+  JSON
+  CSV
+  XML
+  XLSX
+  PDF
+  STIX
+  TAXII
+}
+
+enum ExportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AlertType {
+  EMAIL
+  WEBHOOK
+  SMS
+  PUSH
+}
+
+enum AlertMethod {
+  IMMEDIATE
+  DAILY_DIGEST
+  WEEKLY_DIGEST
+}
+
+enum AlertStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ScanStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum OperationType {
+  UPDATE
+  DELETE
+}
+
+enum SortDirection {
+  ASC
+  DESC
+}
+
+enum DigestFrequency {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+# Connection Types for Pagination
+
+type LeakConnection {
+  edges: [LeakEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type LeakEdge {
+  node: Leak!
+  cursor: String!
+}
+
+type TargetConnection {
+  edges: [TargetEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type TargetEdge {
+  node: Target!
+  cursor: String!
+}
+
+type WebhookConnection {
+  edges: [WebhookEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type WebhookEdge {
+  node: Webhook!
+  cursor: String!
+}
+
+type ExportConnection {
+  edges: [ExportEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ExportEdge {
+  node: Export!
+  cursor: String!
+}
+
+type EvidenceConnection {
+  edges: [EvidenceEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type EvidenceEdge {
+  node: EvidencePackage!
+  cursor: String!
+}
+
+type AuditLogConnection {
+  edges: [AuditLogEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AuditLogEdge {
+  node: AuditLog!
+  cursor: String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+# Statistics and Analytics Types
+
+type LeakStatistics {
+  totalLeaks: Int!
+  newLeaks: Int!
+  confirmedLeaks: Int!
+  falsePositives: Int!
+  remediatedLeaks: Int!
+  highestRiskScore: Int!
+  averageRiskScore: Float!
+  totalTargets: Int!
+  compromisedTargets: Int!
+  totalExports: Int!
+  totalWebhooks: Int!
+  riskDistribution: RiskDistribution!
+  timeSeries: [TimeSeriesPoint!]!
+}
+
+type RiskDistribution {
+  critical: Int!
+  high: Int!
+  medium: Int!
+  low: Int!
+  info: Int!
+}
+
+type TimeSeriesPoint {
+  timestamp: DateTime!
+  count: Int!
+  cumulative: Int!
+}
+
+type TeamStatistics {
+  totalMembers: Int!
+  activeMembers: Int!
+  totalTargets: Int!
+  monitoredDomains: Int!
+  monitoredEmails: Int!
+  totalLeaks: Int!
+  averageResponseTime: Float!
+  teamHealth: TeamHealth!
+}
+
+type TeamHealth {
+  status: String!
+  score: Int!
+  issues: [String!]!
+  recommendations: [String!]!
+}
+
+type SystemHealth {
+  status: String!
+  timestamp: DateTime!
+  version: String!
+  services: ServiceStatus!
+  performance: PerformanceMetrics!
+}
+
+type ServiceStatus {
+  database: ServiceState!
+  redis: ServiceState!
+  storage: ServiceState!
+  queue: ServiceState!
+  search: ServiceState!
+}
+
+enum ServiceState {
+  HEALTHY
+  DEGRADED
+  UNHEALTHY
+  UNKNOWN
+}
+
+type PerformanceMetrics {
+  responseTime: Float!
+  throughput: Float!
+  errorRate: Float!
+  memoryUsage: Float!
+  cpuUsage: Float!
+}
+
+# Real-time Event Types
+
+type LeakStatusChange {
+  leakId: ID!
+  oldStatus: LeakStatus!
+  newStatus: LeakStatus!
+  changedAt: DateTime!
+  changedBy: String
+}
+
+type TargetCompromise {
+  targetId: ID!
+  leakId: ID!
+  riskScore: Int!
+  discoveredAt: DateTime!
+}
+
+type ScanResult {
+  jobId: ID!
+  targetId: ID!
+  status: ScanStatus!
+  findings: [Leak!]!
+  duration: Float!
+}
+
+type SystemAlert {
+  id: ID!
+  type: String!
+  message: String!
+  severity: AlertSeverity!
+  timestamp: DateTime!
+  details: JSON
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+# Response Types
+
+type DeleteResponse {
+  success: Boolean!
+  message: String!
+}
+
+type BatchOperationResult {
+  success: Boolean!
+  processed: Int!
+  failed: Int!
+  errors: [String!]!
+}
+
+type WebhookTestResult {
+  success: Boolean!
+  status: Int!
+  body: String
+  duration: Float!
+}
+
+type DownloadLink {
+  url: String!
+  expiresAt: DateTime!
+  fileSize: Int!
+}
+
+type CancelJobResult {
+  success: Boolean!
+  message: String!
+  jobStatus: ScanStatus!
+}
+
+# Additional Types
+
+type AISummary {
+  summary: String!
+  affectedUsers: Int
+  dataTypes: [String!]!
+  confidence: Float!
+}
+
+type ExtractedData {
+  emails: [String!]!
+  domains: [String!]!
+  credentials: [Credential!]!
+  personalInfo: [PersonalInfo!]!
+}
+
+type Credential {
+  username: String!
+  password: String!
+  email: String
+  source: String!
+}
+
+type PersonalInfo {
+  name: String
+  email: String
+  phone: String
+  address: String
+  socialSecurityNumber: String
+  dateOfBirth: String
+}
+
+type ApiKey {
+  id: ID!
+  name: String!
+  key: String!
+  permissions: [String!]!
+  createdAt: DateTime!
+  lastUsedAt: DateTime
+  isActive: Boolean!
+}
+
+# Scalar Types
+scalar DateTime
+scalar JSON

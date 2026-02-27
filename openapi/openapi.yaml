@@ -1,0 +1,2021 @@
+openapi: 3.1.0
+info:
+  title: DarkExposure API
+  description: |
+    DarkExposure is a comprehensive dark web monitoring platform that helps organizations detect and respond to data breaches, credential leaks, and other security threats.
+    
+    This API provides programmatic access to all DarkExposure features including leak detection, target monitoring, evidence collection, and integration capabilities.
+  version: 1.0.0
+  contact:
+    name: DarkExposure API Support
+    email: api@darkexposure.onion
+    url: https://darkexposure.onion/docs
+  license:
+    name: Proprietary
+    url: https://darkexposure.onion/terms
+
+servers:
+  - url: https://api.darkexposure.onion/v1
+    description: Production API Server
+  - url: https://staging-api.darkexposure.onion/v1
+    description: Staging API Server
+
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+
+paths:
+  /leaks:
+    get:
+      tags:
+        - Leaks
+      summary: List leaks with filtering and pagination
+      description: |
+        Retrieve a paginated list of leaks with advanced filtering, sorting, and field selection.
+        Supports cursor-based pagination for optimal performance with large datasets.
+      operationId: listLeaks
+      parameters:
+        - name: filter[risk_score_min]
+          in: query
+          description: Minimum risk score (0-100)
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+        - name: filter[risk_score_max]
+          in: query
+          description: Maximum risk score (0-100)
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+        - name: filter[source_forum]
+          in: query
+          description: Source forum name
+          required: false
+          schema:
+            type: string
+        - name: filter[status]
+          in: query
+          description: Leak status
+          required: false
+          schema:
+            type: string
+            enum: [new, reviewing, confirmed, false_positive, remediated]
+        - name: filter[discovered_after]
+          in: query
+          description: Filter leaks discovered after this date (ISO 8601)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: filter[discovered_before]
+          in: query
+          description: Filter leaks discovered before this date (ISO 8601)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: filter[has_credentials]
+          in: query
+          description: Filter leaks containing credentials
+          required: false
+          schema:
+            type: boolean
+        - name: filter[has_database]
+          in: query
+          description: Filter leaks containing database dumps
+          required: false
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          description: Sort field(s) (e.g., "-discovered_at,risk_score")
+          required: false
+          schema:
+            type: string
+        - name: include
+          in: query
+          description: Include related resources (e.g., "target,snapshots,attachments")
+          required: false
+          schema:
+            type: string
+        - name: fields[leaks]
+          in: query
+          description: Sparse fieldsets (e.g., "id,title,risk_score")
+          required: false
+          schema:
+            type: string
+        - name: page[cursor]
+          in: query
+          description: Cursor for pagination
+          required: false
+          schema:
+            type: string
+        - name: page[limit]
+          in: query
+          description: Number of results per page (max 100)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeakCollection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+    post:
+      tags:
+        - Leaks
+      summary: Create a new leak (for integrations)
+      description: |
+        Create a new leak record. This endpoint is primarily used by integrations
+        and webhook systems to report new leaks.
+      operationId: createLeak
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeakCreate'
+      responses:
+        '201':
+          description: Leak created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeakResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /leaks/batch:
+    post:
+      tags:
+        - Leaks
+      summary: Perform batch operations on leaks
+      description: |
+        Execute multiple operations on leaks in a single request.
+        Supports batch updates and deletions for efficiency.
+      operationId: batchLeakOperations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchOperations'
+      responses:
+        '200':
+          description: Batch operations completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResults'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /leaks/search:
+    post:
+      tags:
+        - Leaks
+      summary: Search leaks with full-text search
+      description: |
+        Perform full-text search across all leak content including titles, descriptions,
+        and extracted data.
+      operationId: searchLeaks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeakCollection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /leaks/{id}:
+    get:
+      tags:
+        - Leaks
+      summary: Get leak details
+      description: |
+        Retrieve detailed information about a specific leak including all related data.
+        Supports conditional requests with ETag for caching.
+      operationId: getLeak
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Leak ID
+          schema:
+            type: string
+            format: uuid
+        - name: include
+          in: query
+          description: Include related resources
+          required: false
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          description: ETag for conditional requests
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Leak details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeakResource'
+          headers:
+            ETag:
+              description: Entity tag for caching
+              schema:
+                type: string
+            Cache-Control:
+              description: Cache control headers
+              schema:
+                type: string
+        '304':
+          description: Not modified (cached response)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags:
+        - Leaks
+      summary: Update leak status
+      description: |
+        Update leak status and metadata. Supports optimistic locking with If-Match header
+        to prevent concurrent modification conflicts.
+      operationId: updateLeak
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Leak ID
+          schema:
+            type: string
+            format: uuid
+        - name: If-Match
+          in: header
+          description: ETag for optimistic locking
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeakUpdate'
+      responses:
+        '200':
+          description: Leak updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeakResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Leaks
+      summary: Delete a leak
+      description: |
+        Permanently delete a leak record. This action cannot be undone.
+      operationId: deleteLeak
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Leak ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Leak deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /leaks/{id}/evidence:
+    post:
+      tags:
+        - Evidence
+      summary: Create evidence package
+      description: |
+        Generate a comprehensive evidence package for a leak including all screenshots,
+        attachments, and metadata in a downloadable format.
+      operationId: createEvidencePackage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Leak ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Evidence package created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /targets:
+    get:
+      tags:
+        - Targets
+      summary: List monitored targets
+      description: |
+        Retrieve all targets being monitored by the current team.
+      operationId: listTargets
+      parameters:
+        - name: page[limit]
+          in: query
+          description: Number of results per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: List of targets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TargetResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Targets
+      summary: Create a new target
+      description: |
+        Create a new target to monitor for potential data leaks.
+      operationId: createTarget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetCreate'
+      responses:
+        '201':
+          description: Target created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /targets/{id}:
+    get:
+      tags:
+        - Targets
+      summary: Get target details
+      operationId: getTarget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Target ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Target details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Targets
+      summary: Update target
+      operationId: updateTarget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Target ID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TargetUpdate'
+      responses:
+        '200':
+          description: Target updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Targets
+      summary: Delete target
+      operationId: deleteTarget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Target ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Target deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /webhooks:
+    get:
+      tags:
+        - Webhooks
+      summary: List webhook endpoints
+      operationId: listWebhooks
+      responses:
+        '200':
+          description: List of webhooks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebhookResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Webhooks
+      summary: Create webhook endpoint
+      operationId: createWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreate'
+      responses:
+        '201':
+          description: Webhook created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /webhooks/{id}:
+    get:
+      tags:
+        - Webhooks
+      summary: Get webhook details
+      operationId: getWebhook
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Webhook ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Webhook details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Webhooks
+      summary: Update webhook
+      operationId: updateWebhook
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Webhook ID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookUpdate'
+      responses:
+        '200':
+          description: Webhook updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Webhooks
+      summary: Delete webhook
+      operationId: deleteWebhook
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Webhook ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Webhook deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /webhooks/{id}/test:
+    post:
+      tags:
+        - Webhooks
+      summary: Test webhook delivery
+      operationId: testWebhook
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Webhook ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Test results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookTestResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /exports:
+    post:
+      tags:
+        - Exports
+      summary: Create data export
+      description: |
+        Create a new data export in the specified format. Exports are processed asynchronously
+        and can be downloaded once completed.
+      operationId: createExport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportCreate'
+      responses:
+        '202':
+          description: Export created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /exports/{id}:
+    get:
+      tags:
+        - Exports
+      summary: Get export status
+      operationId: getExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Export ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Export details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Exports
+      summary: Delete export
+      operationId: deleteExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Export ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Export deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /exports/{id}/download:
+    get:
+      tags:
+        - Exports
+      summary: Download export file
+      operationId: downloadExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Export ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Export file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /stats/overview:
+    get:
+      tags:
+        - Statistics
+      summary: Get leak statistics overview
+      operationId: getLeakStats
+      responses:
+        '200':
+          description: Statistics overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /health:
+    get:
+      tags:
+        - System
+      summary: Health check endpoint
+      operationId: healthCheck
+      responses:
+        '200':
+          description: System health status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheck'
+
+  /docs/openapi:
+    get:
+      tags:
+        - Documentation
+      summary: Get OpenAPI specification
+      operationId: getOpenAPISpec
+      responses:
+        '200':
+          description: OpenAPI specification
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+components:
+  schemas:
+    LeakResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        title:
+          type: string
+          example: "Acme Corp Database Dump - 500K Records"
+        content:
+          type: string
+          example: "Full database dump containing user credentials..."
+        content_preview:
+          type: string
+          example: "Full database dump containing user credentials..."
+        source_forum:
+          type: string
+          example: "BreachForums"
+        source_url:
+          type: string
+          format: uri
+          example: "https://breachforums.st/threads/12345"
+        author_username:
+          type: string
+          example: "darkdealer"
+        risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 87
+        risk_level:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+          example: "CRITICAL"
+        status:
+          type: string
+          enum: [new, reviewing, confirmed, false_positive, remediated]
+          example: "confirmed"
+        discovered_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        posted_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-14T22:15:00Z"
+        ai_summary:
+          type: object
+          nullable: true
+          properties:
+            summary:
+              type: string
+              example: "Database dump containing 500,000 user records..."
+            affected_users:
+              type: integer
+              example: 500000
+            data_types:
+              type: array
+              items:
+                type: string
+              example: ["emails", "passwords", "personal_info"]
+        extracted_data:
+          type: object
+          nullable: true
+          properties:
+            emails:
+              type: array
+              items:
+                type: string
+              example: ["user@acme.com", "admin@acme.com"]
+            domains:
+              type: array
+              items:
+                type: string
+              example: ["acme.com", "acme.net"]
+            credentials:
+              type: array
+              items:
+                type: object
+                properties:
+                  username:
+                    type: string
+                  password:
+                    type: string
+                  email:
+                    type: string
+        view_count:
+          type: integer
+          example: 15
+        is_compromised:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        relationships:
+          type: object
+          properties:
+            target:
+              $ref: '#/components/schemas/TargetResource'
+            snapshots:
+              type: array
+              items:
+                $ref: '#/components/schemas/LeakSnapshotResource'
+            attachments:
+              type: array
+              items:
+                $ref: '#/components/schemas/LeakAttachmentResource'
+            alert_logs:
+              type: array
+              items:
+                $ref: '#/components/schemas/AlertLogResource'
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000"
+            target:
+              type: string
+              format: uri
+              example: "/api/v1/targets/550e8400-e29b-41d4-a716-446655440001"
+            evidence:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000/evidence"
+      required:
+        - id
+        - title
+        - content_preview
+        - source_forum
+        - risk_score
+        - risk_level
+        - status
+        - discovered_at
+        - created_at
+        - updated_at
+
+    LeakCollection:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeakResource'
+        meta:
+          type: object
+          properties:
+            current_page:
+              type: integer
+              example: 1
+            last_page:
+              type: integer
+              example: 10
+            per_page:
+              type: integer
+              example: 20
+            total:
+              type: integer
+              example: 200
+            path:
+              type: string
+              format: uri
+              example: "/api/v1/leaks"
+            next_cursor:
+              type: string
+              nullable: true
+              example: "eyJpZCI6MTIzfQ=="
+            prev_cursor:
+              type: string
+              nullable: true
+              example: null
+        links:
+          type: object
+          properties:
+            first:
+              type: string
+              format: uri
+              example: "/api/v1/leaks?page=1"
+            last:
+              type: string
+              format: uri
+              example: "/api/v1/leaks?page=10"
+            prev:
+              type: string
+              format: uri
+              nullable: true
+              example: null
+            next:
+              type: string
+              format: uri
+              nullable: true
+              example: "/api/v1/leaks?cursor=eyJpZCI6MTIzfQ=="
+      required:
+        - data
+        - meta
+        - links
+
+    LeakCreate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 500
+          example: "Acme Corp Database Dump"
+        content:
+          type: string
+          example: "Full database dump containing user credentials..."
+        source_forum:
+          type: string
+          example: "BreachForums"
+        source_url:
+          type: string
+          format: uri
+          example: "https://breachforums.st/threads/12345"
+        author_username:
+          type: string
+          example: "darkdealer"
+        risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 87
+        discovered_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        posted_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-14T22:15:00Z"
+        risk_factors:
+          type: object
+          nullable: true
+          example:
+            credentials:
+              detected: true
+              count: 500000
+            database:
+              detected: true
+              type: "MySQL"
+              size_mb: 250
+        extracted_data:
+          type: object
+          nullable: true
+          example:
+            emails: ["user@acme.com", "admin@acme.com"]
+            domains: ["acme.com"]
+      required:
+        - title
+        - content
+        - source_forum
+        - risk_score
+        - discovered_at
+
+    LeakUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [confirmed, false_positive, remediated]
+          example: "confirmed"
+        internal_notes:
+          type: string
+          maxLength: 5000
+          example: "Confirmed breach affecting 500k users"
+        risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 90
+      additionalProperties: false
+
+    BatchOperations:
+      type: object
+      properties:
+        operations:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              op:
+                type: string
+                enum: [update, delete]
+                example: "update"
+              id:
+                type: string
+                format: uuid
+                example: "550e8400-e29b-41d4-a716-446655440000"
+              data:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [confirmed, false_positive, remediated]
+                  internal_notes:
+                    type: string
+                    maxLength: 5000
+            required:
+              - op
+              - id
+            additionalProperties: false
+      required:
+        - operations
+
+    BatchResults:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+                example: "550e8400-e29b-41d4-a716-446655440000"
+              status:
+                type: string
+                enum: [success, error]
+                example: "success"
+              message:
+                type: string
+                nullable: true
+                example: "Operation completed successfully"
+      required:
+        - results
+
+    SearchRequest:
+      type: object
+      properties:
+        q:
+          type: string
+          minLength: 2
+          maxLength: 255
+          example: "acme corp credentials"
+        page:
+          type: object
+          properties:
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+              default: 20
+      required:
+        - q
+
+    TargetResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440001"
+        type:
+          type: string
+          enum: [domain, email, email_pattern, username, keyword, ip_address, bitcoin_address, ethereum_address]
+          example: "domain"
+        value:
+          type: string
+          example: "acme.com"
+        label:
+          type: string
+          nullable: true
+          example: "Acme Corporation"
+        is_active:
+          type: boolean
+          example: true
+        is_compromised:
+          type: boolean
+          example: true
+        total_mentions:
+          type: integer
+          example: 15
+        highest_risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 87
+        first_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-10T08:00:00Z"
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-15T10:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/targets/550e8400-e29b-41d4-a716-446655440001"
+            leaks:
+              type: string
+              format: uri
+              example: "/api/v1/targets/550e8400-e29b-41d4-a716-446655440001/leaks"
+            keywords:
+              type: string
+              format: uri
+              example: "/api/v1/targets/550e8400-e29b-41d4-a716-446655440001/keywords"
+      required:
+        - id
+        - type
+        - value
+        - is_active
+        - is_compromised
+        - total_mentions
+        - highest_risk_score
+        - created_at
+        - updated_at
+
+    TargetCreate:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [domain, email, email_pattern, username, keyword, ip_address, bitcoin_address, ethereum_address]
+          example: "domain"
+        value:
+          type: string
+          example: "acme.com"
+        label:
+          type: string
+          nullable: true
+          example: "Acme Corporation"
+        keywords:
+          type: array
+          items:
+            type: string
+          example: ["acme", "acme corp", "acme corporation"]
+      required:
+        - type
+        - value
+
+    TargetUpdate:
+      type: object
+      properties:
+        label:
+          type: string
+          example: "Acme Corporation"
+        is_active:
+          type: boolean
+          example: true
+        keywords:
+          type: array
+          items:
+            type: string
+          example: ["acme", "acme corp"]
+      additionalProperties: false
+
+    WebhookResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440002"
+        name:
+          type: string
+          example: "Slack Integration"
+        url:
+          type: string
+          format: uri
+          example: "https://hooks.slack.com/services/..."
+        event:
+          type: string
+          enum: [leak.created, leak.confirmed, target.compromised, alert.sent, evidence.ready, subscription.updated]
+          example: "leak.created"
+        is_active:
+          type: boolean
+          example: true
+        retry_count:
+          type: integer
+          example: 0
+        last_delivery_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-15T10:30:00Z"
+        failure_count:
+          type: integer
+          example: 0
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-01T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/webhooks/550e8400-e29b-41d4-a716-446655440002"
+            deliveries:
+              type: string
+              format: uri
+              example: "/api/v1/webhooks/550e8400-e29b-41d4-a716-446655440002/deliveries"
+            stats:
+              type: string
+              format: uri
+              example: "/api/v1/webhooks/550e8400-e29b-41d4-a716-446655440002/stats"
+      required:
+        - id
+        - name
+        - url
+        - event
+        - is_active
+        - created_at
+        - updated_at
+
+    WebhookCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          example: "Slack Integration"
+        url:
+          type: string
+          format: uri
+          example: "https://hooks.slack.com/services/..."
+        event:
+          type: string
+          enum: [leak.created, leak.confirmed, target.compromised, alert.sent, evidence.ready, subscription.updated]
+          example: "leak.created"
+      required:
+        - name
+        - url
+        - event
+
+    WebhookUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          example: "Slack Integration"
+        url:
+          type: string
+          format: uri
+          example: "https://hooks.slack.com/services/..."
+        event:
+          type: string
+          enum: [leak.created, leak.confirmed, target.compromised, alert.sent, evidence.ready, subscription.updated]
+          example: "leak.created"
+        is_active:
+          type: boolean
+          example: true
+      additionalProperties: false
+
+    WebhookTestResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        status:
+          type: integer
+          example: 200
+        body:
+          type: string
+          example: "Webhook received successfully"
+        duration:
+          type: number
+          format: float
+          example: 150.5
+      required:
+        - success
+
+    ExportResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440003"
+        format:
+          type: string
+          enum: [json, csv, xml, xlsx, pdf, stix, taxii]
+          example: "json"
+        status:
+          type: string
+          enum: [pending, processing, completed, failed]
+          example: "completed"
+        file_size:
+          type: integer
+          nullable: true
+          example: 2048576
+        download_url:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://api.darkexposure.onion/downloads/exports/550e8400-e29b-41d4-a716-446655440003"
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-16T10:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:35:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/exports/550e8400-e29b-41d4-a716-446655440003"
+            download:
+              type: string
+              format: uri
+              example: "/api/v1/exports/550e8400-e29b-41d4-a716-446655440003/download"
+      required:
+        - id
+        - format
+        - status
+        - created_at
+        - updated_at
+
+    ExportCreate:
+      type: object
+      properties:
+        format:
+          type: string
+          enum: [json, csv, xml, xlsx, pdf, stix, taxii]
+          example: "json"
+        filters:
+          type: object
+          properties:
+            date_range:
+              type: object
+              properties:
+                start:
+                  type: string
+                  format: date-time
+                end:
+                  type: string
+                  format: date-time
+            leak_types:
+              type: array
+              items:
+                type: string
+            targets:
+              type: array
+              items:
+                type: string
+                format: uuid
+      required:
+        - format
+
+    EvidencePackage:
+      type: object
+      properties:
+        download_url:
+          type: string
+          format: uri
+          example: "https://api.darkexposure.onion/downloads/evidence/550e8400-e29b-41d4-a716-446655440000"
+        expires_at:
+          type: string
+          format: date-time
+          example: "2025-01-16T10:30:00Z"
+        size:
+          type: integer
+          example: 5242880
+        format:
+          type: string
+          enum: [zip, pdf]
+          example: "zip"
+      required:
+        - download_url
+        - expires_at
+        - size
+
+    StatsOverview:
+      type: object
+      properties:
+        total_leaks:
+          type: integer
+          example: 1500
+        new_leaks:
+          type: integer
+          example: 25
+        confirmed_leaks:
+          type: integer
+          example: 120
+        false_positives:
+          type: integer
+          example: 45
+        remediated_leaks:
+          type: integer
+          example: 890
+        highest_risk_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 95
+        average_risk_score:
+          type: number
+          format: float
+          example: 67.5
+        total_targets:
+          type: integer
+          example: 150
+        compromised_targets:
+          type: integer
+          example: 25
+        total_exports:
+          type: integer
+          example: 15
+        total_webhooks:
+          type: integer
+          example: 8
+      required:
+        - total_leaks
+        - new_leaks
+        - confirmed_leaks
+        - false_positives
+        - remediated_leaks
+        - highest_risk_score
+        - average_risk_score
+        - total_targets
+        - compromised_targets
+
+    HealthCheck:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+          example: "healthy"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        version:
+          type: string
+          example: "1.0.0"
+        services:
+          type: object
+          properties:
+            database:
+              type: string
+              enum: [connected, disconnected]
+              example: "connected"
+            redis:
+              type: string
+              enum: [connected, disconnected]
+              example: "connected"
+            storage:
+              type: string
+              enum: [connected, disconnected]
+              example: "connected"
+      required:
+        - status
+        - timestamp
+        - version
+        - services
+
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://darkexposure.onion/docs/errors#invalid-request"
+        title:
+          type: string
+          example: "Invalid Request"
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+          example: "The request body is invalid"
+        instance:
+          type: string
+          format: uri
+          example: "/api/v1/leaks"
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: "title"
+              message:
+                type: string
+                example: "The title field is required."
+      required:
+        - type
+        - title
+        - status
+        - detail
+
+    LeakSnapshotResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440004"
+        leak_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        image_url:
+          type: string
+          format: uri
+          example: "https://cdn.darkexposure.onion/snapshots/abc123.jpg"
+        thumbnail_url:
+          type: string
+          format: uri
+          example: "https://cdn.darkexposure.onion/snapshots/abc123_thumb.jpg"
+        width:
+          type: integer
+          example: 1920
+        height:
+          type: integer
+          example: 1080
+        file_size:
+          type: integer
+          example: 1024576
+        file_type:
+          type: string
+          example: "image/jpeg"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000/snapshots/550e8400-e29b-41d4-a716-446655440004"
+            download:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000/snapshots/550e8400-e29b-41d4-a716-446655440004/download"
+      required:
+        - id
+        - leak_id
+        - image_url
+        - width
+        - height
+        - file_size
+        - file_type
+        - created_at
+
+    LeakAttachmentResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440005"
+        leak_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        filename:
+          type: string
+          example: "database_dump.zip"
+        original_filename:
+          type: string
+          example: "acme_database_dump.zip"
+        file_size:
+          type: integer
+          example: 2048576
+        file_type:
+          type: string
+          example: "application/zip"
+        download_url:
+          type: string
+          format: uri
+          example: "https://cdn.darkexposure.onion/attachments/abc123.zip"
+        is_encrypted:
+          type: boolean
+          example: true
+        encryption_method:
+          type: string
+          nullable: true
+          example: "AES-256"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000/attachments/550e8400-e29b-41d4-a716-446655440005"
+            download:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000/attachments/550e8400-e29b-41d4-a716-446655440005/download"
+      required:
+        - id
+        - leak_id
+        - filename
+        - file_size
+        - file_type
+        - download_url
+        - is_encrypted
+        - created_at
+
+    AlertLogResource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440006"
+        leak_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        target_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440001"
+        alert_type:
+          type: string
+          enum: [email, webhook, sms, push]
+          example: "email"
+        alert_method:
+          type: string
+          enum: [immediate, daily_digest, weekly_digest]
+          example: "immediate"
+        status:
+          type: string
+          enum: [pending, sent, delivered, failed]
+          example: "delivered"
+        sent_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-15T10:30:00Z"
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-15T10:30:05Z"
+        failed_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        error_message:
+          type: string
+          nullable: true
+          example: null
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+        links:
+          type: object
+          properties:
+            self:
+              type: string
+              format: uri
+              example: "/api/v1/alerts/550e8400-e29b-41d4-a716-446655440006"
+            leak:
+              type: string
+              format: uri
+              example: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000"
+            target:
+              type: string
+              format: uri
+              example: "/api/v1/targets/550e8400-e29b-41d4-a716-446655440001"
+      required:
+        - id
+        - leak_id
+        - target_id
+        - alert_type
+        - alert_method
+        - status
+        - created_at
+
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#unauthorized"
+            title: "Unauthorized"
+            status: 401
+            detail: "Authentication credentials were missing or invalid"
+            instance: "/api/v1/leaks"
+
+    Forbidden:
+      description: Access forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#forbidden"
+            title: "Forbidden"
+            status: 403
+            detail: "You don't have permission to access this resource"
+            instance: "/api/v1/leaks"
+
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#bad-request"
+            title: "Bad Request"
+            status: 400
+            detail: "The request was invalid"
+            instance: "/api/v1/leaks"
+            errors:
+              - field: "title"
+                message: "The title field is required."
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#not-found"
+            title: "Not Found"
+            status: 404
+            detail: "The requested resource was not found"
+            instance: "/api/v1/leaks/invalid-id"
+
+    Conflict:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#conflict"
+            title: "Conflict"
+            status: 409
+            detail: "A resource with this identifier already exists"
+            instance: "/api/v1/targets"
+
+    PreconditionFailed:
+      description: Precondition failed (optimistic locking)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#precondition-failed"
+            title: "Precondition Failed"
+            status: 412
+            detail: "Resource has been modified by another request"
+            instance: "/api/v1/leaks/550e8400-e29b-41d4-a716-446655440000"
+
+    UnprocessableEntity:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#validation-error"
+            title: "Validation Error"
+            status: 422
+            detail: "The request failed validation"
+            instance: "/api/v1/leaks"
+            errors:
+              - field: "risk_score"
+                message: "The risk_score field must be between 0 and 100."
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: "https://darkexposure.onion/docs/errors#too-many-requests"
+            title: "Too Many Requests"
+            status: 429
+            detail: "Rate limit exceeded. Please try again later."
+            instance: "/api/v1/leaks"
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
+            example: 60
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for authentication
+
+  parameters:
+    leakId:
+      name: id
+      in: path
+      required: true
+      description: Leak ID
+      schema:
+        type: string
+        format: uuid
+    targetId:
+      name: id
+      in: path
+      required: true
+      description: Target ID
+      schema:
+        type: string
+        format: uuid
+    webhookId:
+      name: id
+      in: path
+      required: true
+      description: Webhook ID
+      schema:
+        type: string
+        format: uuid
+    exportId:
+      name: id
+      in: path
+      required: true
+      description: Export ID
+      schema:
+        type: string
+        format: uuid
+
+tags:
+  - name: Leaks
+    description: Leak detection and management
+  - name: Targets
+    description: Target monitoring configuration
+  - name: Webhooks
+    description: Webhook management for notifications
+  - name: Exports
+    description: Data export functionality
+  - name: Evidence
+    description: Evidence collection and packaging
+  - name: Statistics
+    description: Analytics and reporting
+  - name: System
+    description: System health and status
+  - name: Documentation
+    description: API documentation and specifications

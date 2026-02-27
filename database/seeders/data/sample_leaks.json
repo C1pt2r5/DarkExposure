@@ -1,0 +1,34 @@
+[
+  {
+    "source_url": "http://example-onion1.onion/leak/123",
+    "source_type": "tor_forum",
+    "title": "Database dump - Acme Corp",
+    "description": "Full database dump allegedly from Acme Corp. Contains emails and hashed passwords.",
+    "content": "User table dump, credentials and emails...",
+    "discovered_at": "2026-02-11T14:30:00Z",
+    "severity": "critical",
+    "has_credentials": true,
+    "has_pii": true,
+    "has_source_code": false,
+    "metadata": {"post_id": "123", "author": "leaker01"},
+    "summary": "Database dump with credentials and emails",
+    "source_forum": "DarkForum",
+    "risk_score": 95
+  },
+  {
+    "source_url": "http://example-onion2.onion/leak/789",
+    "source_type": "clearnet_blog",
+    "title": "Leaked internal documents",
+    "description": "A set of internal documents discussing project X",
+    "content": "Confidential documents referencing executive names",
+    "discovered_at": "2026-02-10T09:15:00Z",
+    "severity": "high",
+    "has_credentials": false,
+    "has_pii": true,
+    "has_source_code": false,
+    "metadata": {"doc_count": 12},
+    "summary": "Internal docs leak",
+    "source_forum": "PasteSite",
+    "risk_score": 70
+  }
+]
